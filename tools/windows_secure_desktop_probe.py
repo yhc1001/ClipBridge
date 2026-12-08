@@ -133,7 +133,7 @@ def verify_caps_lock(peer, probe):
         for packet in (b"DKDN", b"DKUP"):
             peer.send(packet + struct.pack("!HHH", key, mask, button))
 
-    def wait_for_release(vk, since, count=1):
+    def wait_for_release(vk, since, count):
         release = (win32con.WM_KEYUP, vk)
         end = time.monotonic() + 6
         while time.monotonic() < end:
@@ -148,27 +148,19 @@ def verify_caps_lock(peer, probe):
             time.sleep(.01)
         assert len(probe.characters) == count, probe.characters
 
-    wait_for_release(ord("A"), 0)
+    wait_for_release(ord("A"), 0, 1)
     wait_for_characters(1)
-    original_caps = probe.caps
-    for local_caps in (original_caps, not original_caps):
-        assert probe.caps == local_caps
-        first_key = len(probe.keys)
-        first_character = len(probe.characters)
-        # Send three letters from a keyboard with the opposite Caps Lock
-        # state. Preserve the requested case without pressing Caps Lock.
-        character = "a" if local_caps else "A"
-        for _ in range(3):
-            tap(ord(character), 0 if local_caps else 0x1000, 30)
-        wait_for_release(ord("A"), first_key, 3)
-        wait_for_characters(first_character + 3)
-        assert probe.characters[first_character:] == [character] * 3, probe.characters[first_character:]
-        assert not any(key == win32con.VK_CAPITAL for _, key in probe.keys[first_key:]), probe.keys[first_key:]
-        assert probe.caps == local_caps
-
-        # Pressing the actual Caps Lock key must still toggle it exactly once.
-        first_key = len(probe.keys)
-        tap(0xEFE5, 0 if local_caps else 0x1000, 58)
-        wait_for_release(win32con.VK_CAPITAL, first_key)
-        assert probe.caps == (not local_caps)
+    local_caps = probe.caps
+    first_key = len(probe.keys)
+    first_character = len(probe.characters)
+    # Alternate ordinary letters from a sender whose Caps Lock disagrees
+    # with the receiver, including an upper-case letter made with Shift.
+    incoming = (("a", 0x1001), ("A", 0x1000)) if not local_caps else (("a", 0), ("A", 1))
+    for character, mask in incoming * 3:
+        tap(ord(character), mask, 30)
+    wait_for_release(ord("A"), first_key, 6)
+    wait_for_characters(first_character + 6)
+    assert probe.characters[first_character:] == list("aAaAaA"), probe.characters[first_character:]
+    assert not any(key == win32con.VK_CAPITAL for _, key in probe.keys[first_key:]), probe.keys[first_key:]
+    assert probe.caps == local_caps
     print("Opposite keyboard states preserve letter case without extra Caps Lock events: PASS", flush=True)

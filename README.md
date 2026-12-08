@@ -4,7 +4,7 @@
 
 ## 다운로드
 
-[최신 버전 받기](https://github.com/yhc1001/ClipBridge/releases/latest)
+[Windows v1.6.7 받기](https://github.com/yhc1001/ClipBridge/releases/tag/v1.6.7) · [Mac / Linux v1.6.6 받기](https://github.com/yhc1001/ClipBridge/releases/tag/v1.6.6)
 
 | 내 컴퓨터 | 받을 파일 |
 |---|---|
@@ -13,7 +13,7 @@
 | Apple 칩 / Intel Mac | `ClipBridge-macOS-arm64.zip` / `ClipBridge-macOS-intel.zip` |
 | Linux x86_64 · X11 | `ClipBridge-linux-x86_64.tar.gz` |
 
-Deskflow나 Python을 따로 설치할 필요 없습니다. **최신 버전은 v1.6.6입니다.** 기존 Deskflow·ClipBridge는 트레이에서 종료한 뒤 새 버전을 실행합니다. Windows 설치형은 MSI 설치 후 시작 메뉴의 ClipBridge를 여세요. 이미 UAC 설치형을 쓰고 있다면 EXE만 교체하지 말고 MSI도 업데이트하세요.
+Deskflow나 Python을 따로 설치할 필요 없습니다. 기존 Deskflow·ClipBridge는 트레이에서 종료한 뒤 새 버전을 실행합니다. Windows 설치형은 MSI 설치 후 시작 메뉴의 ClipBridge를 여세요. Caps Lock 표시가 반복된다면 입력을 받는 PC를 v1.6.7로 업데이트하세요.
 
 ## 연결은 세 단계
 

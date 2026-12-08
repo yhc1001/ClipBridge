@@ -1,9 +1,8 @@
-# ClipBridge v1.6.6 — Windows 한영키 입력 보완
+# ClipBridge v1.6.7 — Windows Caps Lock 표시 반복 개선
 
-일부 Windows 한국어 키보드는 한영키를 누를 때 키를 뗀 신호를 보내지 않습니다. 이 키를 다른 PC에 전달할 때 반복 입력처럼 남지 않도록 누름과 뗌을 짝지어 보내게 보완했습니다. 일반 Alt와 다른 키는 기존 방식으로 동작합니다.
+메인 PC와 입력을 받는 Windows PC의 Caps Lock 상태가 다를 때, 일반 글자를 입력할 때마다 Caps Lock이 잠깐 바뀌어 화면 표시가 반복될 수 있었습니다. 같은 글자를 Shift 등으로 입력할 수 있으면 받는 PC의 Caps Lock 상태를 유지합니다.
 
-- 한영키를 누르는 Windows PC에 업데이트하세요. UAC 설치형은 MSI로 업데이트합니다.
-- 연결 방식은 그대로이며, 자동 업데이트 기능은 아직 제공하지 않습니다.
-- 실제 Moonlight 및 각 키보드에서의 동작은 직접 확인이 필요합니다.
+- 이번 수정은 키보드 입력을 **받는 Windows PC**에 적용합니다. UAC 설치형은 MSI로 업데이트하세요.
+- Mac과 Linux는 v1.6.6을 사용하세요.
 
 [사용법](https://github.com/yhc1001/ClipBridge#readme)
