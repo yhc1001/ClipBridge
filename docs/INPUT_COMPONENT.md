@@ -2,6 +2,8 @@
 
 ClipBridge는 Deskflow 1.27.0의 입력 엔진과 필요한 실행 라이브러리를 함께 배포합니다. Deskflow를 별도로 설치하거나 실행하지 않아도 됩니다. 엔진은 별도 자식 프로세스로 실행하고 ClipBridge가 설정·인증·연결·종료를 관리합니다. Deskflow GUI/서비스 설치는 하지 않습니다.
 
+Windows v1.6.7부터 `tools/windows_caps_lock_patch.py`를 적용합니다. 받는 쪽의 Caps Lock 상태를 유지하면서 같은 글자를 만들 수 있는 키 조합을 우선합니다. 해당 조합이 없는 경우에는 글자 입력을 유지하기 위해 기존 키 매핑을 사용합니다.
+
 원본: https://github.com/deskflow/deskflow/tree/v1.27.0
 
 엔진의 라이선스는 GPL-2.0-only 및 OpenSSL 예외이며 배포본에 원문을 포함합니다. ClipBridge 소스와 함께 제공하는 `ClipBridge-input-sources.zip`에서 해당 버전의 원본 소스, 재현 스크립트, Linux 변경 내용을 받을 수 있습니다. Qt 등 각 독립 구성 요소의 라이선스도 적용합니다. 내장 Qt 라이브러리는 동적 라이브러리이며 호환되는 수정본으로 교체하고 재빌드할 수 있습니다.
