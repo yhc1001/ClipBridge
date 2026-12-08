@@ -1,7 +1,7 @@
 """Prepare a pinned, self-contained input component; no system Deskflow install.
 
 Build-time network access only. Runtime code never downloads executables.
-Windows uses a locally rebuilt core with a narrow Korean-key fix and the
+Windows uses a locally rebuilt core with keyboard compatibility fixes and the
 official portable runtime; macOS uses the official portable artifact. Linux
 builds the same source for Ubuntu 24.04 X11.
 """
@@ -70,8 +70,9 @@ def windows_bundle(source):
             target.write_bytes(package.read(name))
     # Rebuild only the input core from the pinned, corresponding source; keep
     # the exact Qt/runtime libraries from the verified official distribution.
-    from tools.windows_hangul_patch import apply
-    apply(source)
+    from tools import windows_caps_lock_patch, windows_hangul_patch
+    windows_hangul_patch.apply(source)
+    windows_caps_lock_patch.apply(source)
     build = ROOT / "build/input-windows"
     openssl = ["-DOPENSSL_ROOT_DIR=" + os.environ["OPENSSL_ROOT_DIR"]] if os.environ.get("OPENSSL_ROOT_DIR") else []
     subprocess.run(["cmake", "-S", str(source), "-B", str(build), "-G", "Ninja",
@@ -151,8 +152,9 @@ def linux_bundle(source):
 def prepare():
     marker = DESTINATION / "bundle.json"
     target = "windows-x64" if sys.platform == "win32" else "macos-" + platform.machine() if sys.platform == "darwin" else "linux-x86_64"
-    patch_digest = hashlib.sha256((ROOT / "tools/windows_hangul_patch.py").read_bytes() +
-        (ROOT / "tools/windows_hangul_tap.h").read_bytes()).hexdigest() if sys.platform == "win32" else None
+    patch_digest = hashlib.sha256(b"".join((ROOT / "tools" / name).read_bytes() for name in (
+        "windows_hangul_patch.py", "windows_hangul_tap.h", "windows_caps_lock_patch.py",
+    ))).hexdigest() if sys.platform == "win32" else None
     if marker.is_file():
         metadata = json.loads(marker.read_text())
         if metadata["platform"] == target and metadata.get("windows_patch") == patch_digest and all((DESTINATION / name).is_file() and hashlib.sha256((DESTINATION / name).read_bytes()).hexdigest() == digest for name, digest in metadata["hashes"].items()):

@@ -29,6 +29,9 @@ class Probe:
         self.ready, self.key, self.done = threading.Event(), threading.Event(), threading.Event()
         self.cursor = None
         self.error = None
+        self.caps = None
+        self.keys = []
+        self.characters = []
         self.thread = threading.Thread(target=self.run)
 
     def run(self):
@@ -51,6 +54,11 @@ class Probe:
             if not desktop or not user.SetThreadDesktop(desktop):
                 raise ctypes.WinError(ctypes.get_last_error())
             def procedure(hwnd, message, wparam, lparam):
+                if message in (win32con.WM_KEYDOWN, win32con.WM_KEYUP):
+                    self.caps = bool(win32api.GetKeyState(win32con.VK_CAPITAL) & 1)
+                    self.keys.append((message, wparam))
+                if message == win32con.WM_CHAR:
+                    self.characters.append(chr(wparam))
                 if message == win32con.WM_KEYDOWN and wparam == ord("A"):
                     self.key.set()
                 return win32gui.DefWindowProc(hwnd, message, wparam, lparam)
@@ -107,6 +115,7 @@ def verify(peer):
         peer.send(b"DKDN" + struct.pack("!HHH", ord("a"), 0, 30))
         peer.send(b"DKUP" + struct.pack("!HHH", ord("a"), 0, 30))
         assert probe.key.wait(6), "Native SYSTEM input did not reach the private desktop window"
+        verify_caps_lock(peer, probe)
         end = time.monotonic() + 2
         while time.monotonic() < end and (not probe.cursor or abs(probe.cursor[0] - 180) > 2 or abs(probe.cursor[1] - 140) > 2):
             time.sleep(.02)
@@ -117,3 +126,49 @@ def verify(peer):
         probe.done.set()
         probe.thread.join(timeout=8)
         assert not probe.thread.is_alive(), "Private input desktop was not restored"
+
+
+def verify_caps_lock(peer, probe):
+    def tap(key, mask, button):
+        for packet in (b"DKDN", b"DKUP"):
+            peer.send(packet + struct.pack("!HHH", key, mask, button))
+
+    def wait_for_release(vk, since, count=1):
+        release = (win32con.WM_KEYUP, vk)
+        end = time.monotonic() + 6
+        while time.monotonic() < end:
+            if probe.keys[since:].count(release) >= count:
+                return
+            time.sleep(.01)
+        raise AssertionError(f"Missing key-up for {vk:#x}: {probe.keys[since:]}")
+
+    def wait_for_characters(count):
+        end = time.monotonic() + 2
+        while len(probe.characters) < count and time.monotonic() < end:
+            time.sleep(.01)
+        assert len(probe.characters) == count, probe.characters
+
+    wait_for_release(ord("A"), 0)
+    wait_for_characters(1)
+    original_caps = probe.caps
+    for local_caps in (original_caps, not original_caps):
+        assert probe.caps == local_caps
+        first_key = len(probe.keys)
+        first_character = len(probe.characters)
+        # Send three letters from a keyboard with the opposite Caps Lock
+        # state. Preserve the requested case without pressing Caps Lock.
+        character = "a" if local_caps else "A"
+        for _ in range(3):
+            tap(ord(character), 0 if local_caps else 0x1000, 30)
+        wait_for_release(ord("A"), first_key, 3)
+        wait_for_characters(first_character + 3)
+        assert probe.characters[first_character:] == [character] * 3, probe.characters[first_character:]
+        assert not any(key == win32con.VK_CAPITAL for _, key in probe.keys[first_key:]), probe.keys[first_key:]
+        assert probe.caps == local_caps
+
+        # Pressing the actual Caps Lock key must still toggle it exactly once.
+        first_key = len(probe.keys)
+        tap(0xEFE5, 0 if local_caps else 0x1000, 58)
+        wait_for_release(win32con.VK_CAPITAL, first_key)
+        assert probe.caps == (not local_caps)
+    print("Opposite keyboard states preserve letter case without extra Caps Lock events: PASS", flush=True)
