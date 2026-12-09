@@ -5,6 +5,7 @@ The previous input desktop is restored even when an assertion fails.
 """
 import ctypes
 import os
+import queue
 import struct
 import threading
 import time
@@ -28,8 +29,10 @@ class SecurityAttributes(ctypes.Structure):
 
 
 class Probe:
-    def __init__(self):
+    def __init__(self, private=True):
+        self.private = private
         self.ready, self.key, self.done = threading.Event(), threading.Event(), threading.Event()
+        self.actions = queue.Queue()
         self.cursor = None
         self.error = None
         self.caps = None
@@ -50,12 +53,13 @@ class Probe:
             previous = user.OpenInputDesktop(0, False, 0x1FF)
             if not previous:
                 raise ctypes.WinError(ctypes.get_last_error())
-            descriptor = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor("D:P(A;;GA;;;SY)(A;;GA;;;BA)", 1)
-            encoded = ctypes.create_string_buffer(bytes(descriptor))
-            attributes = SecurityAttributes(ctypes.sizeof(SecurityAttributes), ctypes.cast(encoded, ctypes.c_void_p), False)
-            desktop = user.CreateDesktopW("ClipBridge-CI-" + uuid.uuid4().hex, None, None, 0, 0x1FF, ctypes.byref(attributes))
-            if not desktop or not user.SetThreadDesktop(desktop):
-                raise ctypes.WinError(ctypes.get_last_error())
+            if self.private:
+                descriptor = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor("D:P(A;;GA;;;SY)(A;;GA;;;BA)", 1)
+                encoded = ctypes.create_string_buffer(bytes(descriptor))
+                attributes = SecurityAttributes(ctypes.sizeof(SecurityAttributes), ctypes.cast(encoded, ctypes.c_void_p), False)
+                desktop = user.CreateDesktopW("ClipBridge-CI-" + uuid.uuid4().hex, None, None, 0, 0x1FF, ctypes.byref(attributes))
+                if not desktop or not user.SetThreadDesktop(desktop):
+                    raise ctypes.WinError(ctypes.get_last_error())
             def procedure(hwnd, message, wparam, lparam):
                 if message in (win32con.WM_KEYDOWN, win32con.WM_KEYUP, win32con.WM_LBUTTONUP):
                     self.caps = bool(win32api.GetKeyState(win32con.VK_CAPITAL) & 1)
@@ -73,29 +77,41 @@ class Probe:
             atom = win32gui.RegisterClass(klass)
             window = win32gui.CreateWindow(atom, "ClipBridge CI input target", win32con.WS_OVERLAPPEDWINDOW,
                 0, 0, 640, 480, 0, 0, klass.hInstance, None)
-            if not user.SwitchDesktop(desktop):
+            if desktop and not user.SwitchDesktop(desktop):
                 raise ctypes.WinError(ctypes.get_last_error())
             win32gui.ShowWindow(window, win32con.SW_SHOW)
             win32gui.SetForegroundWindow(window)
             win32gui.SetFocus(window)
+            self.caps = bool(win32api.GetKeyState(win32con.VK_CAPITAL) & 1)
             self.ready.set()
             while not self.done.wait(.01):
                 win32gui.PumpWaitingMessages()
                 self.cursor = win32gui.GetCursorPos()
+                try:
+                    action = self.actions.get_nowait()
+                except queue.Empty:
+                    continue
+                action()
         except Exception as error:
             self.error = repr(error)
             self.ready.set()
         finally:
-            if previous:
+            if desktop and previous:
                 user.SwitchDesktop(previous)
             if window:
                 win32gui.DestroyWindow(window)
-            if previous:
+            if desktop and previous:
                 user.SetThreadDesktop(previous)
             if desktop:
                 user.CloseDesktop(desktop)
             if previous:
                 user.CloseDesktop(previous)
+
+    def tap_caps(self):
+        def tap():
+            win32api.keybd_event(win32con.VK_CAPITAL, 0x3A, 0, 0)
+            win32api.keybd_event(win32con.VK_CAPITAL, 0x3A, win32con.KEYEVENTF_KEYUP, 0)
+        self.actions.put(tap)
 
 
 def verify(peer):
@@ -158,10 +174,19 @@ def verify_caps_lock(peer, probe):
     assert probe.caps is False
 
     caps_tap = [(win32con.WM_KEYDOWN, win32con.VK_CAPITAL), (win32con.WM_KEYUP, win32con.VK_CAPITAL)]
-    for sequence, (enabled, changes) in enumerate(((True, True), (True, False), (False, True), (False, False)), start=2):
+    for sequence, (enabled, changes, local_toggle) in enumerate((
+        (True, True, False), (True, False, False), (False, True, False), (False, False, False),
+        (True, False, True), (True, True, True),
+    ), start=2):
+        peer.send(b"COUT")
+        if local_toggle:
+            previous = probe.caps
+            since = len(probe.keys)
+            probe.tap_caps()
+            wait_for_release(win32con.VK_CAPITAL, since, 1)
+            assert probe.caps != previous
         first_key = len(probe.keys)
         first_character = len(probe.characters)
-        peer.send(b"COUT")
         peer.send(b"CINN" + struct.pack("!HHIH", 180, 140, sequence, CAPS_LOCK if enabled else 0))
         # Both matching and opposing masks keep the receiver's state while
         # typing and still deliver the caller's requested letter case.

@@ -137,6 +137,69 @@ class NativeTestPeer:
         self.listener.close()
 
 
+def check_primary_caps_lock(directory, primary, secondary, port):
+    """Capture the real primary's screen-entry mask on the disposable desktop."""
+    from windows_secure_desktop_probe import CAPS_LOCK, Probe
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.check_hostname = False
+    context.load_verify_locations(cadata=primary.cert_pem)
+    cert, key = directory / "probe.pem", directory / "probe.key"
+    cert.write_text(secondary.cert_pem)
+    key.write_bytes(unprotect(secondary.protected_key))
+    context.load_cert_chain(cert, key)
+    name = b"CIClient"
+    screen_width = win32api.GetSystemMetrics(win32con.SM_CXSCREEN)
+    y = win32api.GetSystemMetrics(win32con.SM_CYSCREEN) // 2
+    probe = Probe(private=False)
+
+    def receive_until(connection, code):
+        deadline = time.monotonic() + 7
+        while time.monotonic() < deadline:
+            message = receive(connection)
+            if message.startswith(code):
+                return message
+        raise AssertionError(f"Missing primary transition message: {code!r}")
+
+    with socket.create_connection(("127.0.0.1", port), timeout=8) as raw:
+        with context.wrap_socket(raw) as connection:
+            hello = receive(connection)
+            assert len(hello) == 11, hello
+            packet(connection, hello + struct.pack("!I", len(name)) + name)
+            receive_until(connection, b"QINF")
+            packet(connection, b"DINF" + struct.pack("!7h", 0, 0, 640, 480, 0, 320, 240))
+            receive_until(connection, b"DSOP")
+            probe.thread.start()
+            initial = None
+            try:
+                assert probe.ready.wait(8) and probe.error is None, probe.error
+                initial = probe.caps
+                # Toggle while a normal application owns keyboard focus, then
+                # move to the screen edge before sending any other keyboard input.
+                for target in (not initial, initial):
+                    since = len(probe.keys)
+                    probe.tap_caps()
+                    wait(lambda: len(probe.keys) >= since + 2 and probe.caps is target, 5)
+                    assert not probe.error, probe.error
+                    win32api.SetCursorPos((screen_width // 2, y))
+                    time.sleep(.1)
+                    # Absolute injected mouse motion enters through the real
+                    # Windows low-level input hook; SetCursorPos alone can skip it.
+                    win32api.mouse_event(win32con.MOUSEEVENTF_MOVE | win32con.MOUSEEVENTF_ABSOLUTE, 65535, 32768)
+                    message = receive_until(connection, b"CINN")
+                    assert bool(struct.unpack("!HHIH", message[4:])[3] & CAPS_LOCK) is target, (target, message.hex())
+                    win32api.mouse_event(win32con.MOUSEEVENTF_MOVE, -100, 0)
+                    receive_until(connection, b"COUT")
+                print("Windows primary screen edge: outgoing Caps Lock matches local ON and OFF: PASS", flush=True)
+            finally:
+                if initial is not None and probe.caps != initial:
+                    probe.tap_caps()
+                    time.sleep(.15)
+                probe.done.set()
+                probe.thread.join(timeout=8)
+                assert not probe.thread.is_alive()
+
+
 def scm_status():
     manager = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_CONNECT)
     handle = win32service.OpenService(manager, service.SERVICE_NAME, win32service.SERVICE_QUERY_STATUS)
@@ -301,7 +364,8 @@ def check():
             with socket.socket() as free:
                 free.bind(("127.0.0.1", 0))
                 port = free.getsockname()[1]
-            server_settings = dict(settings, mode="server", port=port, trusted_clients=[fingerprint(server.cert_pem)])
+            server_settings = dict(settings, mode="server", name="CIMain", port=port, trusted_clients=[fingerprint(server.cert_pem)],
+                                   screens=[{"name": "CIMain", "x": 0, "y": 0}, {"name": "CIClient", "x": 1, "y": 0}])
             service.configure(config, server_settings)
             policy = Dispatch("HNetCfg.FwPolicy2")
             rule = wait(lambda: policy.Rules.Item(RULE))
@@ -310,6 +374,7 @@ def check():
             assert "LocalSubnet" in rule.RemoteAddresses and "100.64.0.0" in rule.RemoteAddresses
             expected = Path(service.installation()["executable"]).parent / "_internal/input-engine/deskflow-core.exe"
             assert Path(rule.ApplicationName).resolve() == expected.resolve(), rule.ApplicationName
+            check_primary_caps_lock(directory, config, server, port)
             service.request({"operation": "stop"})
             assert not any(item.Name == RULE for item in policy.Rules)
             print("Private-only fixed-application/port LAN/Tailscale firewall registration and cleanup: PASS", flush=True)

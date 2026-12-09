@@ -6,6 +6,13 @@ def apply(source: Path):
     library = source / "src/lib"
     changes = {
         "deskflow/Computer.cpp": [
+            ("KeyModifierMask Computer::pollActiveModifiers() const",
+             """KeyModifierMask Computer::screenEntryModifiers() const
+{
+  return m_computer->screenEntryModifiers();
+}
+
+KeyModifierMask Computer::pollActiveModifiers() const"""),
             ("""void Computer::enterSecondary(KeyModifierMask) const
 {
   // do nothing
@@ -15,37 +22,114 @@ def apply(source: Path):
   m_computer->syncCapsLockOnEntry((toggleMask & KeyModifierCapsLock) != 0);
 }"""),
         ],
+        "deskflow/Computer.h": [
+            ("  KeyModifierMask pollActiveModifiers() const;",
+             "  KeyModifierMask pollActiveModifiers() const;\n  KeyModifierMask screenEntryModifiers() const;"),
+        ],
         "deskflow/IPlatformComputer.h": [
             ("  virtual void enter() = 0;",
              """  virtual void enter() = 0;
 
-  virtual void syncCapsLockOnEntry(bool) {}"""),
+  virtual void syncCapsLockOnEntry(bool) {}
+  virtual KeyModifierMask screenEntryModifiers() const { return pollActiveModifiers(); }"""),
+        ],
+        "server/PrimaryClient.h": [
+            ("  virtual KeyModifierMask getToggleMask() const;",
+             "  virtual KeyModifierMask getToggleMask() const;\n  KeyModifierMask screenEntryModifiers() const;"),
+        ],
+        "server/PrimaryClient.cpp": [
+            ("bool PrimaryClient::isLockedToComputer() const",
+             """KeyModifierMask PrimaryClient::screenEntryModifiers() const
+{
+  return m_computer->screenEntryModifiers();
+}
+
+bool PrimaryClient::isLockedToComputer() const"""),
+        ],
+        "server/Server.cpp": [
+            ("  if (m_active != dst) {\n    // leave active computer",
+             """  if (m_active != dst) {
+    // Read the primary's Caps Lock before leaving can move keyboard focus.
+    const auto entryModifiers = dst != m_primaryClient ? m_primaryClient->screenEntryModifiers() : 0u;
+    // leave active computer"""),
+            ("    m_active->enter(x, y, m_seqNum, m_primaryClient->getToggleMask(), forScreensaver);",
+             """    const auto mask = dst != m_primaryClient ? entryModifiers : m_primaryClient->getToggleMask();
+    m_active->enter(x, y, m_seqNum, mask, forScreensaver);"""),
         ],
         "platform/MSWindowsComputer.h": [
             ("  void enter() override;",
-             "  void enter() override;\n  void syncCapsLockOnEntry(bool enabled) override;"),
+             "  void enter() override;\n  void syncCapsLockOnEntry(bool enabled) override;\n  KeyModifierMask screenEntryModifiers() const override;"),
         ],
         "platform/MSWindowsComputer.cpp": [
             ("bool MSWindowsComputer::canLeave()",
              """void MSWindowsComputer::syncCapsLockOnEntry(bool enabled)
 {
-  // Refresh from the thread on the active Windows desktop. The local
-  // keyboard may have changed Caps Lock since the last screen visit.
-  updateKeys();
-  m_keyState->syncCapsLock(enabled);
+  const int localCaps = m_desks->readCapsLock();
+  if (localCaps >= 0) {
+    m_keyState->syncCapsLock(localCaps != 0, enabled);
+  }
+}
+
+KeyModifierMask MSWindowsComputer::screenEntryModifiers() const
+{
+  const auto modifiers = pollActiveModifiers();
+  const int localCaps = m_desks->readCapsLock();
+  if (localCaps < 0) {
+    return modifiers;
+  }
+  return (modifiers & ~KeyModifierCapsLock) | (localCaps ? KeyModifierCapsLock : 0u);
 }
 
 bool MSWindowsComputer::canLeave()"""),
         ],
+        "platform/MSWindowsDesks.h": [
+            ("  void getCursorPos(int32_t &x, int32_t &y) const;",
+             "  void getCursorPos(int32_t &x, int32_t &y) const;\n  int readCapsLock() const;"),
+        ],
+        "platform/MSWindowsDesks.cpp": [
+            ("#define DESKFLOW_MSG_FAKE_INPUT DESKFLOW_HOOK_LAST_MSG + 12",
+             """#define DESKFLOW_MSG_FAKE_INPUT DESKFLOW_HOOK_LAST_MSG + 12
+// Pointer to the Caps Lock result on the calling thread's stack.
+#define CLIPBRIDGE_MSG_READ_CAPS_LOCK DESKFLOW_HOOK_LAST_MSG + 13"""),
+            ("void MSWindowsDesks::fakeKeyEvent(WORD virtualKey, WORD scanCode, DWORD flags, bool /*isAutoRepeat*/) const",
+             """int MSWindowsDesks::readCapsLock() const
+{
+  int enabled = -1;
+  sendMessage(CLIPBRIDGE_MSG_READ_CAPS_LOCK, reinterpret_cast<WPARAM>(&enabled), 0);
+  return enabled;
+}
+
+void MSWindowsDesks::fakeKeyEvent(WORD virtualKey, WORD scanCode, DWORD flags, bool /*isAutoRepeat*/) const"""),
+            ("    case DESKFLOW_MSG_SYNC_KEYS:\n      m_updateKeys->run();",
+             """    case CLIPBRIDGE_MSG_READ_CAPS_LOCK: {
+      // Refresh the keyboard state of this desktop's message queue even if
+      // another application's window owns keyboard focus.
+      GetKeyState(VK_CAPITAL);
+      MSG pending;
+      PeekMessage(&pending, nullptr, WM_KEYFIRST, WM_KEYLAST, PM_NOREMOVE);
+      *reinterpret_cast<int *>(msg.wParam) = GetKeyState(VK_CAPITAL) & 1;
+      break;
+    }
+
+    case DESKFLOW_MSG_SYNC_KEYS:
+      m_updateKeys->run();"""),
+        ],
         "deskflow/KeyState.h": [
             ("  void updateKeyState() override;",
-             "  void updateKeyState() override;\n  void syncCapsLock(bool enabled);"),
+             "  void updateKeyState() override;\n  void syncCapsLock(bool current, bool enabled);"),
         ],
         "deskflow/KeyState.cpp": [
             ("void KeyState::setHalfDuplexMask(KeyModifierMask mask)",
-             """void KeyState::syncCapsLock(bool enabled)
+             """void KeyState::syncCapsLock(bool current, bool enabled)
 {
-  if (((m_mask & KeyModifierCapsLock) != 0) == enabled) {
+  // Correct only the Caps Lock shadow. Preserve other modifiers and
+  // tracked key releases if the Windows desktop is already active.
+  if (((m_mask & KeyModifierCapsLock) != 0) != current) {
+    Keystrokes discarded;
+    const auto action = current ? kKeySetModifiers : kKeyClearModifiers;
+    m_keyMap.mapKey(discarded, action, pollActiveGroup(), m_activeModifiers, m_mask, KeyModifierCapsLock, false, {});
+  }
+  if (current == enabled) {
     return;
   }
 
