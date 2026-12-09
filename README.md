@@ -4,7 +4,7 @@
 
 ## 다운로드
 
-[최신 버전 받기](https://github.com/yhc1001/ClipBridge/releases/latest)
+[Windows v1.6.9 받기](https://github.com/yhc1001/ClipBridge/releases/tag/v1.6.9) · [Mac / Linux v1.6.8 받기](https://github.com/yhc1001/ClipBridge/releases/tag/v1.6.8)
 
 | 내 컴퓨터 | 받을 파일 |
 |---|---|

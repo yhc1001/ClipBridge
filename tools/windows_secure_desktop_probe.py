@@ -20,6 +20,9 @@ import win32security
 import win32ts
 
 
+CAPS_LOCK = 0x1000
+
+
 class SecurityAttributes(ctypes.Structure):
     _fields_ = [("length", ctypes.c_uint32), ("descriptor", ctypes.c_void_p), ("inherit", ctypes.c_int)]
 
@@ -54,8 +57,9 @@ class Probe:
             if not desktop or not user.SetThreadDesktop(desktop):
                 raise ctypes.WinError(ctypes.get_last_error())
             def procedure(hwnd, message, wparam, lparam):
-                if message in (win32con.WM_KEYDOWN, win32con.WM_KEYUP):
+                if message in (win32con.WM_KEYDOWN, win32con.WM_KEYUP, win32con.WM_LBUTTONUP):
                     self.caps = bool(win32api.GetKeyState(win32con.VK_CAPITAL) & 1)
+                if message in (win32con.WM_KEYDOWN, win32con.WM_KEYUP):
                     self.keys.append((message, wparam))
                 if message == win32con.WM_CHAR:
                     self.characters.append(chr(wparam))
@@ -150,17 +154,26 @@ def verify_caps_lock(peer, probe):
 
     wait_for_release(ord("A"), 0, 1)
     wait_for_characters(1)
-    local_caps = probe.caps
-    first_key = len(probe.keys)
-    first_character = len(probe.characters)
-    # Alternate ordinary letters from a sender whose Caps Lock disagrees
-    # with the receiver, including an upper-case letter made with Shift.
-    incoming = (("a", 0x1001), ("A", 0x1000)) if not local_caps else (("a", 0), ("A", 1))
-    for character, mask in incoming * 3:
-        tap(ord(character), mask, 30)
-    wait_for_release(ord("A"), first_key, 6)
-    wait_for_characters(first_character + 6)
-    assert probe.characters[first_character:] == list("aAaAaA"), probe.characters[first_character:]
-    assert not any(key == win32con.VK_CAPITAL for _, key in probe.keys[first_key:]), probe.keys[first_key:]
-    assert probe.caps == local_caps
-    print("Opposite keyboard states preserve letter case without extra Caps Lock events: PASS", flush=True)
+    assert probe.characters == ["a"]
+    assert probe.caps is False
+
+    caps_tap = [(win32con.WM_KEYDOWN, win32con.VK_CAPITAL), (win32con.WM_KEYUP, win32con.VK_CAPITAL)]
+    for sequence, (enabled, changes) in enumerate(((True, True), (True, False), (False, True), (False, False)), start=2):
+        first_key = len(probe.keys)
+        first_character = len(probe.characters)
+        peer.send(b"COUT")
+        peer.send(b"CINN" + struct.pack("!HHIH", 180, 140, sequence, CAPS_LOCK if enabled else 0))
+        # Both matching and opposing masks keep the receiver's state while
+        # typing and still deliver the caller's requested letter case.
+        shift = 1
+        for character, mask in (("a", 0), ("A", shift), ("a", CAPS_LOCK | shift), ("A", CAPS_LOCK)):
+            tap(ord(character), mask, 30)
+        wait_for_release(ord("A"), first_key, 4)
+        wait_for_characters(first_character + 4)
+        keys = probe.keys[first_key:]
+        assert [event for event in keys if event[1] == win32con.VK_CAPITAL] == (caps_tap if changes else []), keys
+        if changes:
+            assert keys[:2] == caps_tap, keys
+        assert probe.characters[first_character:] == list("aAaA"), probe.characters[first_character:]
+        assert probe.caps is enabled
+    print("Windows Caps Lock entry: both directions toggle once only when different; letters emit no extra toggles: PASS", flush=True)

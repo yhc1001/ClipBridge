@@ -1,8 +1,7 @@
-# ClipBridge v1.6.8 — 업데이트 알림
+# ClipBridge v1.6.9 — 화면 이동 시 Caps Lock 맞추기
 
-ClipBridge를 켜면 GitHub에서 이 기기에 맞는 새 버전을 확인합니다. 새 버전이 있으면 트레이에서 알리고, 본창에도 다운로드 버튼이 표시됩니다. 트레이나 본창의 **업데이트 확인**을 눌러 바로 확인할 수도 있습니다.
+- 마우스가 연결된 Windows 화면으로 넘어갈 때 Caps Lock 상태가 메인 PC와 다르면 한 번 맞춥니다.
+- 일반 영문 입력에서 Caps Lock을 유지하며 대소문자를 전달합니다. 화면을 처음 넘어갈 때 실제 상태가 바뀌면 노트북 자체의 Caps Lock 표시가 한 번 뜰 수 있습니다.
+- 입력을 받는 Windows PC부터 업데이트하면 됩니다. UAC 설치형은 MSI를 사용하세요.
 
-- 이전 버전에는 업데이트 알림이 없으므로 **v1.6.8을 한 번 직접 설치**해야 합니다. Windows UAC 설치형은 MSI로 업데이트하세요.
-- 자동 확인은 기본으로 켜져 있고 고급 설정에서 끌 수 있습니다. 업데이트를 설치할 때는 GitHub에서 설치 파일을 받아 직접 실행하세요.
-
-[사용법](https://github.com/yhc1001/ClipBridge#readme)
+[Windows 빌드 및 검증](https://github.com/yhc1001/ClipBridge/actions/workflows/build-windows.yml) · [Mac / Linux v1.6.8](https://github.com/yhc1001/ClipBridge/releases/tag/v1.6.8)

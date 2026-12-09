@@ -1,17 +1,85 @@
-"""Prefer Windows key sequences that leave the receiving Caps Lock alone."""
+"""Synchronize Windows Caps Lock at screen entry and preserve it while typing."""
 from pathlib import Path
 
 
 def apply(source: Path):
-    platform = source / "src/lib/deskflow"
+    library = source / "src/lib"
     changes = {
-        "KeyMap.h": [
+        "deskflow/Computer.cpp": [
+            ("""  if (m_entered) {
+    LOG_WARN("computer already entered");
+  }
+
+  // now on computer""",
+             """  const bool alreadyEntered = m_entered;
+  if (alreadyEntered) {
+    LOG_WARN("computer already entered");
+  }
+
+  // now on computer"""),
+            ("  } else {\n    enterSecondary(toggleMask);",
+             "  } else if (!alreadyEntered) {\n    enterSecondary(toggleMask);"),
+            ("""void Computer::enterSecondary(KeyModifierMask) const
+{
+  // do nothing
+}""",
+             """void Computer::enterSecondary(KeyModifierMask toggleMask) const
+{
+  m_computer->syncCapsLockOnEntry((toggleMask & KeyModifierCapsLock) != 0);
+}"""),
+        ],
+        "deskflow/IPlatformComputer.h": [
+            ("  virtual void enter() = 0;",
+             """  virtual void enter() = 0;
+
+  virtual void syncCapsLockOnEntry(bool) {}"""),
+        ],
+        "platform/MSWindowsComputer.h": [
+            ("  void enter() override;",
+             "  void enter() override;\n  void syncCapsLockOnEntry(bool enabled) override;"),
+        ],
+        "platform/MSWindowsComputer.cpp": [
+            ("bool MSWindowsComputer::canLeave()",
+             """void MSWindowsComputer::syncCapsLockOnEntry(bool enabled)
+{
+  // Refresh from the thread on the active Windows desktop. The local
+  // keyboard may have changed Caps Lock since the last screen visit.
+  updateKeys();
+  m_keyState->syncCapsLock(enabled);
+}
+
+bool MSWindowsComputer::canLeave()"""),
+        ],
+        "deskflow/KeyState.h": [
+            ("  void updateKeyState() override;",
+             "  void updateKeyState() override;\n  void syncCapsLock(bool enabled);"),
+        ],
+        "deskflow/KeyState.cpp": [
+            ("void KeyState::setHalfDuplexMask(KeyModifierMask mask)",
+             """void KeyState::syncCapsLock(bool enabled)
+{
+  if (((m_mask & KeyModifierCapsLock) != 0) == enabled) {
+    return;
+  }
+
+  Keystrokes keys;
+  const auto action = enabled ? kKeySetModifiers : kKeyClearModifiers;
+  // The modifier mapper makes a complete tap and updates its shadow state.
+  // Do not track the toggle as a held or remotely owned key.
+  if (m_keyMap.mapKey(keys, action, pollActiveGroup(), m_activeModifiers, m_mask, KeyModifierCapsLock, false, {})) {
+    fakeKeys(keys, 1);
+  }
+}
+
+void KeyState::setHalfDuplexMask(KeyModifierMask mask)"""),
+        ],
+        "deskflow/KeyMap.h": [
             ("findBestKey(const KeyEntryList &entryList, KeyModifierMask desiredState) const",
              "findBestKey(const KeyEntryList &entryList, KeyModifierMask desiredState, bool preserveCapsLock = false) const"),
             ("getKeyItemList(const KeyGroupTable &keyGroupTable, int32_t group, KeyModifierMask desiredMask) const",
              "getKeyItemList(const KeyGroupTable &keyGroupTable, int32_t group, KeyModifierMask desiredMask, KeyModifierMask currentState) const"),
         ],
-        "KeyMap.cpp": [
+        "deskflow/KeyMap.cpp": [
             ("KeyMap::getKeyItemList(const KeyMap::KeyGroupTable &keyGroupTable, int32_t group, KeyModifierMask desiredMask) const",
              "KeyMap::getKeyItemList(const KeyMap::KeyGroupTable &keyGroupTable, int32_t group, KeyModifierMask desiredMask, KeyModifierMask currentState) const"),
             ("    auto keyIndex = findBestKey(keyGroupTable[effectiveGroup], desiredMask);",
@@ -65,7 +133,7 @@ def apply(source: Path):
         ],
     }
     for name, replacements in changes.items():
-        path = platform / name
+        path = library / name
         original = path.read_text(encoding="utf-8")
         text = original
         for before, after in replacements:
