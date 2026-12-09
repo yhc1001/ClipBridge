@@ -6,19 +6,6 @@ def apply(source: Path):
     library = source / "src/lib"
     changes = {
         "deskflow/Computer.cpp": [
-            ("""  if (m_entered) {
-    LOG_WARN("computer already entered");
-  }
-
-  // now on computer""",
-             """  const bool alreadyEntered = m_entered;
-  if (alreadyEntered) {
-    LOG_WARN("computer already entered");
-  }
-
-  // now on computer"""),
-            ("  } else {\n    enterSecondary(toggleMask);",
-             "  } else if (!alreadyEntered) {\n    enterSecondary(toggleMask);"),
             ("""void Computer::enterSecondary(KeyModifierMask) const
 {
   // do nothing

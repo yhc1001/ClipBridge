@@ -171,7 +171,7 @@ def verify_caps_lock(peer, probe):
         wait_for_release(ord("A"), first_key, 4)
         wait_for_characters(first_character + 4)
         keys = probe.keys[first_key:]
-        assert [event for event in keys if event[1] == win32con.VK_CAPITAL] == (caps_tap if changes else []), keys
+        assert [event for event in keys if event[1] == win32con.VK_CAPITAL] == (caps_tap if changes else []), (sequence, enabled, changes, probe.caps, keys)
         if changes:
             assert keys[:2] == caps_tap, keys
         assert probe.characters[first_character:] == list("aAaA"), probe.characters[first_character:]
