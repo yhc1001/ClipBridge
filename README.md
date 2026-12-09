@@ -4,7 +4,7 @@
 
 ## 다운로드
 
-[Windows v1.6.7 받기](https://github.com/yhc1001/ClipBridge/releases/tag/v1.6.7) · [Mac / Linux v1.6.6 받기](https://github.com/yhc1001/ClipBridge/releases/tag/v1.6.6)
+[최신 버전 받기](https://github.com/yhc1001/ClipBridge/releases/latest)
 
 | 내 컴퓨터 | 받을 파일 |
 |---|---|
@@ -13,7 +13,9 @@
 | Apple 칩 / Intel Mac | `ClipBridge-macOS-arm64.zip` / `ClipBridge-macOS-intel.zip` |
 | Linux x86_64 · X11 | `ClipBridge-linux-x86_64.tar.gz` |
 
-Deskflow나 Python을 따로 설치할 필요 없습니다. 기존 Deskflow·ClipBridge는 트레이에서 종료한 뒤 새 버전을 실행합니다. Windows 설치형은 MSI 설치 후 시작 메뉴의 ClipBridge를 여세요. Caps Lock 표시가 반복된다면 입력을 받는 PC를 v1.6.7로 업데이트하세요.
+Deskflow나 Python을 따로 설치할 필요 없습니다. 기존 Deskflow·ClipBridge는 트레이에서 종료한 뒤 새 버전을 실행합니다. Windows 설치형은 MSI 설치 후 시작 메뉴의 ClipBridge를 여세요.
+
+v1.6.8부터 앱과 트레이 메뉴에서 **업데이트 확인**을 누를 수 있습니다. 새 버전이 있으면 다운로드 페이지를 열고, 설치는 직접 진행합니다. 앱을 켜면 잠시 뒤 GitHub에서 새 버전을 확인하고, 켜 둔 동안 6시간마다 다시 확인합니다. **고급 설정 → GitHub에서 새 버전을 확인하고 알림 받기**에서 자동 확인을 끌 수 있습니다.
 
 ## 연결은 세 단계
 
@@ -50,7 +52,7 @@ Deskflow나 Python을 따로 설치할 필요 없습니다. 기존 Deskflow·Cli
 - Mac은 손쉬운 사용·입력 모니터링 권한과 최초 실행 허용이 필요할 수 있습니다. Linux는 X11을 지원합니다. Wayland는 지원하지 않습니다.
 - 설치형 사용법·검증 범위는 [UAC 안내](docs/WINDOWS_UAC.md), 자세한 내용은 [통합 연결 안내](docs/CONNECTION.md)에 있습니다.
 
-승인한 PC만 TLS 암호화 통신으로 연결합니다. 외부 서버·클라우드·텔레메트리는 사용하지 않습니다.
+승인한 PC만 TLS 암호화 통신으로 연결합니다. 업데이트 확인은 GitHub에서 공개 배포 정보를 읽습니다. 클립보드·파일·기기 설정을 GitHub에 보내지 않으며 텔레메트리를 수집하지 않습니다.
 
 한영키 수정 검증 범위는 [v1.6.6 검증 결과](docs/VALIDATION-v1.6.6.md)에, 화면 배치 검사는 [v1.6.5 검증 결과](docs/VALIDATION-v1.6.5.md)에 기록했습니다.
 

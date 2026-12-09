@@ -407,16 +407,22 @@ class Window(QMainWindow):
                 candidate.trusted_peers = {}
                 candidate.file_allow_ids = []
                 candidate.protected_secret = protect(secrets.token_bytes(32))
-            candidate.validate()
-            set_autostart(candidate.autostart)
-            self.stop_network()
+            candidate.validate(connection=False)
+            reconnect = dataclasses.replace(
+                candidate, update_notifications=self.config.update_notifications, autostart=self.config.autostart
+            ) != self.config
+            if candidate.autostart != self.config.autostart:
+                set_autostart(candidate.autostart)
+            if reconnect:
+                self.stop_network()
             for field in dataclasses.fields(candidate):
                 setattr(self.config, field.name, getattr(candidate, field.name))
             self.store.save(self.config)
             self.updates.schedule(self.allow_background_updates and self.config.update_notifications is True)
             self.update_pair_state()
             self.refresh_devices()
-            self.reconnect()
+            if reconnect:
+                self.reconnect()
             return True
         except Exception as error:
             QMessageBox.warning(self, "설정 확인", str(error) if isinstance(error, ValueError) else "설정을 저장하지 못했습니다. 사용자 권한과 AppData를 확인하세요.")

@@ -142,6 +142,7 @@ def test_insufficient_file_storage_rejected_before_creating_stage(tmp_path, monk
 
 
 def test_advanced_dialog_and_screen_layout_remain_usable(qt_app, tmp_path, monkeypatch):
+    from PySide6.QtGui import QDesktopServices
     from PySide6.QtWidgets import QDialog, QDialogButtonBox, QScrollArea
     from clipbridge import ui
     class DummyClipboard:
@@ -162,6 +163,7 @@ def test_advanced_dialog_and_screen_layout_remain_usable(qt_app, tmp_path, monke
     monkeypatch.setattr(ui.Window, "reconnect", lambda self: None)
     store = ConfigStore(tmp_path / "ui")
     config = store.load()
+    config.role = "server"
     window = ui.Window(store, config)
     try:
         assert window.centralWidget().findChild(QScrollArea)
@@ -171,6 +173,15 @@ def test_advanced_dialog_and_screen_layout_remain_usable(qt_app, tmp_path, monke
         window.clip_limit.setValue(512)
         window.advanced_dialog.reject()
         assert window.clip_limit.value() == config.clip_limit_mb == 256
+        window.update_notifications.setChecked(False)
+        assert window.save_settings()
+        assert store.load().update_notifications is False
+        window.update_checked("v1.99.0", False, False)
+        assert window.update_action.text() == window.update_button.text() == "v1.99.0 받기"
+        opened = []
+        monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toString()) or True)
+        window.update_button.click()
+        assert opened == ["https://github.com/yhc1001/ClipBridge/releases/tag/v1.99.0"]
         from clipbridge.input_ui import InputDialog
         config.input_settings = defaults()
         config.input_settings.update(name="Main", screens=[{"name": "Main", "x": 1, "y": 0}, {"name": "Linux", "x": 2, "y": 0}])
