@@ -7,8 +7,8 @@ import secrets
 import sys
 from datetime import datetime
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtNetwork import QNetworkInterface
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
                              QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMenu, QMessageBox,
@@ -23,6 +23,8 @@ from .network import NetworkEngine
 from .security import fingerprint, pairing_token, parse_pairing, protect, unprotect
 from .input_engine import InputManager
 from .input_setup import InputSetup
+from .release_check import release_page
+from .update_notice import UpdateNotice
 
 
 class Events(QObject):
@@ -50,7 +52,7 @@ def app_icon(connected=False, paused=False):
 
 
 class Window(QMainWindow):
-    def __init__(self, store: ConfigStore, config):
+    def __init__(self, store: ConfigStore, config, *, allow_background_updates=False):
         super().__init__()
         self.store, self.config = store, config
         self.events = Events()
@@ -63,6 +65,10 @@ class Window(QMainWindow):
         self.connected = False
         self.online_devices = set()
         self.closing = False
+        self.allow_background_updates = allow_background_updates
+        self.update_tag = self.notified_tag = None
+        self.updates = UpdateNotice(self)
+        self.updates.completed.connect(self.update_checked)
         self.boxes = []
         self.input_setup_status = "Main 연결 준비 중…"
         self.input_manager = InputManager(config, store.directory, self.events.notification.emit, self)
@@ -74,6 +80,7 @@ class Window(QMainWindow):
                                          lambda value: self.events.notification.emit("status", value))
         self.build_ui()
         self.build_tray()
+        self.updates.schedule(self.allow_background_updates and self.config.update_notifications is True)
         self.clipboard.start()
         self.input_setup.start()
         QTimer.singleShot(0, self.reconnect)
@@ -108,8 +115,13 @@ class Window(QMainWindow):
         form = QFormLayout(fields)
         self.text, self.images, self.files = QCheckBox("텍스트와 서식"), QCheckBox("이미지"), QCheckBox("파일·폴더")
         self.autostart = QCheckBox("로그인하면 자동 실행")
-        for control, key in ((self.text, "text"), (self.images, "images"), (self.files, "files"), (self.autostart, "autostart")):
-            control.setChecked(getattr(self.config, key))
+        self.update_notifications = QCheckBox("GitHub에서 새 버전을 확인하고 알림 받기")
+        self.advanced_checks = (
+            (self.text, "text"), (self.images, "images"), (self.files, "files"),
+            (self.autostart, "autostart"), (self.update_notifications, "update_notifications"),
+        )
+        for control, key in self.advanced_checks:
+            control.setChecked(getattr(self.config, key) is True)
             form.addRow(control)
         self.direction = QComboBox(self)
         self.direction.addItem("양방향", "both")
@@ -170,6 +182,9 @@ class Window(QMainWindow):
         advanced = QPushButton("고급 설정…")
         advanced.clicked.connect(self.show_advanced)
         bottom.addWidget(advanced)
+        self.update_button = QPushButton("업데이트 확인")
+        self.update_button.clicked.connect(self.check_or_open_update)
+        bottom.addWidget(self.update_button)
         layout.addLayout(bottom)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -200,8 +215,8 @@ class Window(QMainWindow):
         self.input_manager.start()
 
     def load_advanced(self):
-        for control, key in ((self.text, "text"), (self.images, "images"), (self.files, "files"), (self.autostart, "autostart")):
-            control.setChecked(getattr(self.config, key))
+        for control, key in self.advanced_checks:
+            control.setChecked(getattr(self.config, key) is True)
         self.port.setValue(self.config.port)
         self.bind.setText(self.config.bind_ip)
         self.direction.setCurrentIndex(self.direction.findData(self.config.direction))
@@ -317,12 +332,43 @@ class Window(QMainWindow):
         menu.addAction("ClipBridge 설정", self.show_settings)
         self.pause_action = menu.addAction("재개" if self.config.paused else "일시 중지", self.toggle_pause)
         menu.addAction("재연결", self.reconnect_all)
+        self.update_action = menu.addAction("업데이트 확인", self.check_or_open_update)
         menu.addSeparator()
         menu.addAction("종료", self.quit)
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(lambda reason: self.show_settings() if reason in (QSystemTrayIcon.ActivationReason.DoubleClick, QSystemTrayIcon.ActivationReason.Trigger) else None)
         self.tray.setToolTip("ClipBridge · 연결 끊김")
         self.tray.show()
+
+    def update_label(self, label):
+        self.update_action.setText(label)
+        self.update_button.setText(label)
+
+    def check_or_open_update(self):
+        if self.update_tag:
+            if not QDesktopServices.openUrl(QUrl(release_page(self.update_tag))):
+                QMessageBox.warning(self, "ClipBridge 업데이트", "브라우저에서 다운로드 페이지를 열지 못했습니다.")
+            return
+        self.update_label("업데이트 확인 중…")
+        self.updates.check(manual=True)
+
+    def update_checked(self, tag, manual, error):
+        if self.closing:
+            return
+        if not error:
+            self.update_tag = tag
+        self.update_label(f"{self.update_tag} 받기" if self.update_tag else "업데이트 확인")
+        if error:
+            if manual:
+                QMessageBox.warning(self, "ClipBridge 업데이트", "새 버전을 확인하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도하세요.")
+        elif tag:
+            if manual:
+                self.check_or_open_update()
+            elif tag != self.notified_tag:
+                self.notified_tag = tag
+                self.tray.showMessage("ClipBridge 업데이트", f"새 버전 {tag}이 나왔습니다. 트레이 메뉴에서 다운로드할 수 있습니다.")
+        elif manual:
+            QMessageBox.information(self, "ClipBridge 업데이트", f"현재 장치에 맞는 새 버전이 없습니다. 사용 중인 버전은 v{__version__}입니다.")
 
     def show_settings(self):
         self.show()
@@ -353,6 +399,7 @@ class Window(QMainWindow):
     def save_settings(self):
         candidate = dataclasses.replace(self.config, role=self.role.currentData(), peer_ip=self.peer.text().strip(), bind_ip=self.bind.text().strip(), port=self.port.value(),
                                         text=self.text.isChecked(), images=self.images.isChecked(), files=self.files.isChecked(), autostart=self.autostart.isChecked(),
+                                        update_notifications=self.update_notifications.isChecked(),
                                         direction=self.direction.currentData(), file_policy=self.file_policy.currentData(), clip_limit_mb=self.clip_limit.value(), file_limit_mb=self.file_limit.value())
         try:
             if candidate.role == "main" and self.config.role != "main":
@@ -366,6 +413,7 @@ class Window(QMainWindow):
             for field in dataclasses.fields(candidate):
                 setattr(self.config, field.name, getattr(candidate, field.name))
             self.store.save(self.config)
+            self.updates.schedule(self.allow_background_updates and self.config.update_notifications is True)
             self.update_pair_state()
             self.refresh_devices()
             self.reconnect()
@@ -557,6 +605,7 @@ class Window(QMainWindow):
         if self.closing:
             return
         self.closing = True
+        self.updates.close()
         self.input_setup.stop()
         self.input_manager.stop()
         for box in list(self.boxes):

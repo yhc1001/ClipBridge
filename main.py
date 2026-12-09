@@ -32,7 +32,7 @@ def main():
             return 0
         if config.autostart:
             set_autostart(True)
-        window = Window(store, config)
+        window = Window(store, config, allow_background_updates=not smoke)
         if sys.platform == "win32":
             application.commitDataRequest.connect(lambda manager: setattr(window.input_manager, "system_shutdown", True))
         application.aboutToQuit.connect(window.quit)

@@ -47,6 +47,7 @@ class Config:
     direction: str = "both"
     paused: bool = False
     autostart: bool = True
+    update_notifications: bool = True
     clip_limit_mb: int = 256
     file_limit_mb: int = 16384
     limits_version: int = 1
